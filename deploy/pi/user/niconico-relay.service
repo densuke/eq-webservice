@@ -1,0 +1,21 @@
+# ~/.config/systemd/user/niconico-relay.service に置く
+# 配信 (eq-broadcast) の tee が Pi の中だけに流す UDP (127.0.0.1:19350) を受け、作り直さずにニコニコ生放送へ送る。
+# ニコ生は番組を開けている間しか受け付けないので、番組が無い間は断られて止まり、60 秒おきに入り直す。
+# 番組は手作業で開ける (番組を作る公式の API が無い)。開けて 1〜2 分で映る (キーフレームを待つため)。
+# tee の送り先は UDP なので、受け手のこの中継が止まっていても YouTube・Twitch は落ちない。
+[Unit]
+Description=eq-webservice ニコニコ生放送への中継
+After=network-online.target
+
+[Service]
+Slice=eq.slice
+MemoryMax=200M
+# NICO_RTMP_URL (末尾の / なし)・NICO_STREAM_KEY。権限 600
+EnvironmentFile=%h/.config/niconico-live
+# 入力の時間切れは配信のつなぎ直し (5 秒ほど) より長くし、そのたびに中継が抜けないようにする
+ExecStart=/bin/sh -c 'exec ffmpeg -nostdin -hide_banner -loglevel warning -i "udp://127.0.0.1:19350?timeout=30000000&fifo_size=100000&overrun_nonfatal=1" -c copy -f flv "$NICO_RTMP_URL/$NICO_STREAM_KEY"'
+Restart=always
+RestartSec=60
+
+[Install]
+WantedBy=default.target
