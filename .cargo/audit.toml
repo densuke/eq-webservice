@@ -1,0 +1,5 @@
+[advisories]
+# RUSTSEC-2026-0592: url 2.5.8 の Url::origin() が入れ子の blob: URL でスタックを使い切る。
+# 2026-12-10 時点で直った版が無い。自前のコードは origin() を呼ばず、url は reqwest・tower-http 経由で入るだけ
+# (送り先の URL は自分の設定から作る)。直った版が出たら cargo update -p url して、この行を消す。
+ignore = ["RUSTSEC-2026-0592"]
