@@ -1,6 +1,6 @@
 //! 同時視聴者数。設定で有効なときだけ、一定間隔で YouTube Data API (videos.list) から取って保持し、
 //! `GET /api/viewers` で返す。viewers は YouTube・Twitch (twitch_viewers.rs)・web (/ws の接続数) の合計で、
-//! 内訳も youtube・twitch・web に載せる。取れない・ライブでない・非表示の配信は null (合計に入れない)。
+//! 内訳も youtube・twitch・web に載せる。ニコ生 (nico_viewers.rs) は累計の来場者数なので nico に別に載せ、合計に入れない。取れない・ライブでない・非表示の配信は null (合計に入れない)。
 //!
 //! 認証は API キー (`api_key`) か、OAuth の資格情報 JSON (`token_file`。refresh_token でアクセストークンを取り直す)。
 //! 動画は `video_id` で固定するか、`channel_id` で今の live を探す (見つけたら覚え、ライブでなくなったときだけ探し直す)。
@@ -41,6 +41,8 @@ pub struct ViewersConfig {
     pub twitch_client_id: String,
     /// Twitch のチャンネル名 (ログイン名)
     pub twitch_login: String,
+    /// ニコニコのユーザー番号。放送中の番組の累計の来場者数を nico に載せる (合計には入れない)。空なら取らない
+    pub nico_user_id: String,
 }
 
 impl Default for ViewersConfig {
@@ -54,6 +56,7 @@ impl Default for ViewersConfig {
             channel_id: String::new(),
             twitch_client_id: String::new(),
             twitch_login: String::new(),
+            nico_user_id: String::new(),
         }
     }
 }
@@ -70,6 +73,7 @@ impl std::fmt::Debug for ViewersConfig {
             .field("channel_id", &self.channel_id)
             .field("twitch_client_id", &self.twitch_client_id)
             .field("twitch_login", &self.twitch_login)
+            .field("nico_user_id", &self.nico_user_id)
             .finish()
     }
 }
@@ -99,6 +103,10 @@ impl ViewersConfig {
         {
             return Err("viewers: twitch_login は英数字と _ だけです");
         }
+        // こちらも URL にそのまま載せる
+        if !self.nico_user_id.bytes().all(|b| b.is_ascii_digit()) {
+            return Err("viewers: nico_user_id は数字だけです");
+        }
         Ok(())
     }
 }
@@ -111,6 +119,8 @@ pub struct Viewers {
     pub twitch: Option<u64>,
     /// /ws の接続数 (応答を作るときに answer が入れる)
     pub web: Option<u64>,
+    /// ニコ生の番組の累計の来場者数 (nico_viewers.rs)。同時視聴者数ではないので合計に入れない
+    pub nico: Option<u64>,
     pub video_id: String,
     pub updated_ms: i64,
 }
@@ -224,6 +234,12 @@ fn set(shared: &Shared, viewers: Option<u64>, video: &str) {
 pub fn set_twitch(shared: &Shared, viewers: Option<u64>) {
     let mut v = shared.write().unwrap();
     v.twitch = viewers;
+    v.updated_ms = now_ms();
+}
+
+pub fn set_nico(shared: &Shared, visitors: Option<u64>) {
+    let mut v = shared.write().unwrap();
+    v.nico = visitors;
     v.updated_ms = now_ms();
 }
 

@@ -45,7 +45,7 @@ pub struct Input<'a> {
     /// 状態の札 (ライブだけが入れる。再現動画は None)
     pub status: Option<Notice>,
     /// 上部バーに出す同接 (取れて新しいときだけ。ライブだけが入れる。再現動画は None)
-    pub viewers: Option<u64>,
+    pub viewers: Option<super::viewers::Count>,
     /// 平時の右パネルの下に出すお知らせ (ライブだけが入れる。再現動画は None)
     pub notices: Option<&'a Notices>,
 }
@@ -120,7 +120,7 @@ type StillKey = (
     bool,
     ViewKey,
     Option<Notice>,
-    Option<u64>,
+    Option<super::viewers::Count>,
 );
 
 /// 地震の画面の地震から、寄りの目標の材料を作る。平時は None (日本全体)

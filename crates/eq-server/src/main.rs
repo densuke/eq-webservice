@@ -15,6 +15,7 @@ mod layout;
 mod log_color;
 mod memwatch;
 mod net;
+mod nico_viewers;
 mod plugins;
 mod quake;
 mod source;
@@ -127,7 +128,8 @@ async fn main() -> anyhow::Result<()> {
                     );
                 }
                 youtube_viewers::spawn(cfg.viewers.clone(), viewers.clone());
-                twitch_viewers::spawn(cfg.viewers.clone(), viewers.clone())
+                twitch_viewers::spawn(cfg.viewers.clone(), viewers.clone());
+                nico_viewers::spawn(cfg.viewers.clone(), viewers.clone())
             }
             Err(e) => tracing::warn!("{e}"),
         }
