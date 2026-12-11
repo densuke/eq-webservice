@@ -1,0 +1,10 @@
+# ~/.config/systemd/user/niconico-extend.service に置く。タイマーは deploy/niconico-extend.timer
+# 認証は niconico-chat-archive と同じ ~/.config/niconico-live-session (docs/niconico-extend.md)
+[Unit]
+Description=eq-webservice ニコ生の番組を終わりが近づいたら延長する
+
+[Service]
+Type=oneshot
+Slice=eq.slice
+# ユーザー ID は環境に合わせる
+ExecStart=/usr/bin/python3 %h/work/eq-e2cast/tools/niconico_extend.py %h/.config/niconico-live-session 138323

@@ -1,0 +1,10 @@
+[Unit]
+Description=eq-webservice ニコ生の番組を終わりが近づいたら延長する (1 分ごと)
+
+[Timer]
+OnBootSec=2min
+OnUnitActiveSec=1min
+AccuracySec=10s
+
+[Install]
+WantedBy=timers.target
