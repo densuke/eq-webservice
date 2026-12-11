@@ -1,0 +1,10 @@
+# ~/.config/systemd/user/niconico-chat-archive.service に置く。タイマーは deploy/niconico-chat-archive.timer
+# 先に ~/.config/niconico-live-session (600) に配信者の Cookie user_session の値を置く (docs/niconico-chat-archive.md)
+[Unit]
+Description=eq-webservice ニコ生の番組に再現動画を案内する
+
+[Service]
+Type=oneshot
+Slice=eq.slice
+# ユーザー ID と queue の場所は環境に合わせる
+ExecStart=/usr/bin/python3 %h/work/eq-e2cast/tools/niconico_chat_archive.py %h/.config/niconico-live-session 138323 /opt/eq-cast/replay/queue
