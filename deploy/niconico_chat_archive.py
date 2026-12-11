@@ -7,7 +7,8 @@
 - セッションのファイルには、配信者でログインしたブラウザの Cookie user_session の値を 1 行で置く (600)。
   公式の投稿 API が無いため。値は出さない。おおよそ 1 か月で切れる。
 - 番組はユーザーページ (watch/user/<ID>) から引く。放送中 (ON_AIR) でなければ流さない。
-- 放送者コメントは 80 文字まで。リンクは link にも入れる (画面でリンクになる)。
+- 放送者コメントは 80 文字まで。説明と URL の 2 通に分けて送る。link の欄は放送者コメントでは捨てられ、
+  本文が URL だけのときに限り画面 (上部の帯・コメント一覧) でリンクになるため。
 - 送れないのが DROPS_TO_NOTIFY 回続いたら、notify-discord.sh で 1 度知らせる。ログインが切れたときも 1 度知らせる。
 - --dry-run は送らずに、流すときの番組と文面を出すだけ (状態も書かない)。
 - 1 行目に結果。終了コードは 送った・流さない=0、送れなかった=1、調べられない=2。
@@ -51,9 +52,11 @@ class AuthError(Exception):
     """ログインが切れた (セッションが無効)"""
 
 
-def message(job: dict, kind: str) -> str:
-    """文面は Twitch と同じで、80 文字に収める。再生リストは長いので添えない (純粋な関数)"""
-    return tca.message(job, kind, MAX_LEN, playlist=False)
+def messages(job: dict, kind: str) -> tuple[str, str]:
+    """送る 2 通: 説明 (Twitch と同じ文面から URL を除いたもの) と、URL だけのもの (純粋な関数)。
+    再生リストは長いので添えない"""
+    url = "https://youtu.be/" + job["youtube_id"]
+    return tca.message(job, kind, MAX_LEN, playlist=False).removesuffix(" " + url), url
 
 
 def page_props(page: str) -> dict:
@@ -133,11 +136,13 @@ def run(session_path: str, user_id: str, queue_dir: str, dry_run: bool) -> int:
         if not lv:
             print("SKIP " + why)
             return 0
-        text = message(job, kind)
+        text, url = messages(job, kind)
         if dry_run:
-            print(f"DRY {why} {text}")
+            print(f"DRY {why} {text} / {url}")
             return 0
-        post(session, lv, token, text, "https://youtu.be/" + job["youtube_id"])
+        post(session, lv, token, text, url)
+        time.sleep(2)  # 帯は後の 1 通に置き換わるので、URL を後に出す
+        post(session, lv, token, url, url)
     except AuthError as e:
         state, tell = after_auth_failure(state)
         write_json(STATE, state)
@@ -155,7 +160,7 @@ def run(session_path: str, user_id: str, queue_dir: str, dry_run: bool) -> int:
         print(f"NG 送れなかった ({state['drops']} 回目): {reason}")
         return 1
     write_json(STATE, {"announced_youtube_id": job["youtube_id"], "last_post_ms": now})
-    print(f"OK {kind} {why} {text}")
+    print(f"OK {kind} {why} {text} / {url}")
     return 0
 
 
