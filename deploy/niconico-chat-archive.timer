@@ -1,0 +1,9 @@
+[Unit]
+Description=eq-webservice ニコ生の番組に再現動画を案内する (5 分ごと)
+
+[Timer]
+OnBootSec=9min
+OnUnitActiveSec=5min
+
+[Install]
+WantedBy=timers.target
