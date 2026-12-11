@@ -8,7 +8,7 @@ from niconico_chat_archive import (
     MAX_LEN,
     AuthError,
     comment_body,
-    message,
+    messages,
     on_air,
     page_props,
 )
@@ -49,14 +49,14 @@ for p in (props(logged_in=False), props(broadcaster=False)):
 assert urllib.parse.parse_qs(comment_body("こんにちは", "https://youtu.be/ID").decode(), keep_blank_values=True) == {
     "text": ["こんにちは"], "name": [""], "isPermanent": ["false"], "command": [""], "link": ["https://youtu.be/ID"]}
 
-# 文面は Twitch と同じで 80 文字まで。再生リストは添えない
+# 説明と URL の 2 通。説明は Twitch と同じ文面から URL を除いたもので 80 文字まで。再生リストは添えない
 assert MAX_LEN == 80
 up = {"state": "uploaded", "youtube_id": "ABCDEFGHIJK", "uploaded_ms": 1,
       "quakes": [{"name": "あ" * 600, "max_scale": 30, "origin_ms": 1792886340000}]}
 for kind in ("new", "again"):
-    m = message(up, kind)
-    assert len(m) <= MAX_LEN and "https://youtu.be/ABCDEFGHIJK" in m and "playlist" not in m, m
+    text, url = messages(up, kind)
+    assert len(text) <= MAX_LEN and "http" not in text and url == "https://youtu.be/ABCDEFGHIJK", text
 up["quakes"][0]["name"] = "日向灘"
-assert message(up, "new") == "【地震の記録】10月25日 8時59分ごろ 日向灘 最大震度3 の再現動画を上げました https://youtu.be/ABCDEFGHIJK"
-assert message(up, "again") == "【地震の記録】最新の再現動画: 10月25日 8時59分ごろ 日向灘 最大震度3 https://youtu.be/ABCDEFGHIJK"
+assert messages(up, "new") == ("【地震の記録】10月25日 8時59分ごろ 日向灘 最大震度3 の再現動画を上げました", "https://youtu.be/ABCDEFGHIJK")
+assert messages(up, "again") == ("【地震の記録】最新の再現動画: 10月25日 8時59分ごろ 日向灘 最大震度3", "https://youtu.be/ABCDEFGHIJK")
 print("ok")
