@@ -720,16 +720,17 @@ fn write_fixture_pngs_when_asked() {
     })
     .save_png(std::path::Path::new(&out).join("status_busy_long_bgm.png"))
     .unwrap();
-    // 同接: BGM の左 / 長い BGM は切り詰めて同接を優先 / 札も一緒 / 値なし
+    // 同接: BGM の左 / 長い BGM は切り詰めて同接を優先 / 札も一緒 / 値なし (ニコ生の来場者数つきも)
+    let count = |viewers, nico| Some(super::viewers::Count { viewers, nico });
     for (name, viewers, bgm_title, status) in [
-        ("viewers_bgm.png", Some(1234), "テスト曲", None),
+        ("viewers_bgm.png", count(1234, None), "テスト曲", None),
         (
             "viewers_long_bgm.png",
-            Some(1234),
+            count(1234, Some(56)),
             "とても長い曲名のBGM とても長い曲名のBGM とても長い曲名のBGM とても長い曲名のBGM",
             None,
         ),
-        ("viewers_chip.png", Some(12), "テスト曲", busy),
+        ("viewers_chip.png", count(12, Some(3456)), "テスト曲", busy),
         ("viewers_none.png", None, "テスト曲", None),
     ] {
         r.render(&Scene {

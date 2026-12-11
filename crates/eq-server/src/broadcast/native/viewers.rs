@@ -1,4 +1,4 @@
-//! 上部バーの右に出す「同接 N 人」。取った値の整形・古さの判断・右側の並べ方 (BGM・状態の札とあわせて)。
+//! 上部バーの右に出す「同接 N 人」(ニコ生の番組があれば「・ニコ生 来場 M」を続ける)。取った値の整形・古さの判断・右側の並べ方 (BGM・状態の札とあわせて)。
 
 use serde::Deserialize;
 
@@ -13,14 +13,24 @@ pub const LEFT_LIMIT: f32 = 340.0;
 #[derive(Debug, Deserialize)]
 pub struct Wire {
     pub viewers: Option<u64>,
+    /// ニコ生の累計の来場者数 (合計とは別に出す)
+    #[serde(default)]
+    pub nico: Option<u64>,
     #[serde(default)]
     pub updated_ms: u64,
+}
+
+/// 出す数。viewers は同接の合計、nico はニコ生の累計の来場者数 (同接ではないので足さない)
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Count {
+    pub viewers: u64,
+    pub nico: Option<u64>,
 }
 
 /// 取れた値。updated_ms はサーバの時計、fetched_ms は自分の時計 (取った時刻)
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Sample {
-    pub count: u64,
+    pub count: Count,
     pub updated_ms: u64,
     pub fetched_ms: u64,
 }
@@ -29,7 +39,10 @@ impl Sample {
     /// 値が null の応答は None (出さない)
     pub fn from_wire(w: &Wire, fetched_ms: u64) -> Option<Sample> {
         Some(Sample {
-            count: w.viewers?,
+            count: Count {
+                viewers: w.viewers?,
+                nico: w.nico,
+            },
             updated_ms: w.updated_ms,
             fetched_ms,
         })
@@ -37,15 +50,23 @@ impl Sample {
 }
 
 /// 出す人数。サーバの値が古いとき、または取りに行けない状態が続いて手元の値が古いときは None
-pub fn visible(s: Option<Sample>, server_now_ms: u64, local_now_ms: u64) -> Option<u64> {
+pub fn visible(s: Option<Sample>, server_now_ms: u64, local_now_ms: u64) -> Option<Count> {
     let s = s?;
     let fresh =
         server_now_ms.saturating_sub(s.updated_ms) <= STALE_MS && local_now_ms.saturating_sub(s.fetched_ms) <= STALE_MS;
     fresh.then_some(s.count)
 }
 
-/// 「同接 1,234 人」
-pub fn label(n: u64) -> String {
+/// 「同接 1,234 人」、ニコ生の番組があれば「同接 1,234 人・ニコ生 来場 18」
+pub fn label(c: Count) -> String {
+    match c.nico {
+        Some(m) => format!("同接 {} 人・ニコ生 来場 {}", grouped(c.viewers), grouped(m)),
+        None => format!("同接 {} 人", grouped(c.viewers)),
+    }
+}
+
+/// 3 桁ごとにカンマ
+fn grouped(n: u64) -> String {
     let digits = n.to_string();
     let mut out = String::new();
     for (i, c) in digits.chars().enumerate() {
@@ -54,7 +75,7 @@ pub fn label(n: u64) -> String {
         }
         out.push(c);
     }
-    format!("同接 {out} 人")
+    out
 }
 
 /// 右から BGM・同接・札の順に並べたときの、それぞれの右端 (出さないものは None)
@@ -105,9 +126,13 @@ pub fn arrange(right: f32, bgm_w: Option<f32>, viewers_w: Option<f32>, chip_w: O
 mod tests {
     use super::*;
 
-    fn sample(count: u64, updated: u64, fetched: u64) -> Option<Sample> {
+    fn count(n: u64) -> Count {
+        Count { viewers: n, nico: None }
+    }
+
+    fn sample(n: u64, updated: u64, fetched: u64) -> Option<Sample> {
         Some(Sample {
-            count,
+            count: count(n),
             updated_ms: updated,
             fetched_ms: fetched,
         })
@@ -115,16 +140,35 @@ mod tests {
 
     #[test]
     fn the_label_groups_thousands() {
-        assert_eq!(label(0), "同接 0 人");
-        assert_eq!(label(999), "同接 999 人");
-        assert_eq!(label(1000), "同接 1,000 人");
-        assert_eq!(label(1234567), "同接 1,234,567 人");
+        assert_eq!(label(count(0)), "同接 0 人");
+        assert_eq!(label(count(999)), "同接 999 人");
+        assert_eq!(label(count(1000)), "同接 1,000 人");
+        assert_eq!(label(count(1234567)), "同接 1,234,567 人");
+    }
+
+    #[test]
+    fn nico_visitors_follow_without_being_added() {
+        let c = Count {
+            viewers: 3,
+            nico: Some(1200),
+        };
+        assert_eq!(label(c), "同接 3 人・ニコ生 来場 1,200");
+        let w = Wire {
+            viewers: Some(3),
+            nico: Some(1200),
+            updated_ms: 5,
+        };
+        assert_eq!(Sample::from_wire(&w, 9).map(|s| s.count), Some(c));
+        // 同接が無ければ来場者数だけでは出さない
+        let w = Wire { viewers: None, ..w };
+        assert_eq!(Sample::from_wire(&w, 9), None);
     }
 
     #[test]
     fn a_null_response_is_not_a_sample() {
         let w = |v| Wire {
             viewers: v,
+            nico: None,
             updated_ms: 5,
         };
         assert_eq!(Sample::from_wire(&w(None), 9), None);
@@ -135,15 +179,15 @@ mod tests {
     fn old_values_are_hidden() {
         let t = 10_000_000;
         assert_eq!(visible(None, t, t), None);
-        assert_eq!(visible(sample(7, t, t), t, t), Some(7));
+        assert_eq!(visible(sample(7, t, t), t, t), Some(count(7)));
         // ちょうど 5 分は出す、超えたら出さない (サーバの値)
-        assert_eq!(visible(sample(7, t - STALE_MS, t), t, t), Some(7));
+        assert_eq!(visible(sample(7, t - STALE_MS, t), t, t), Some(count(7)));
         assert_eq!(visible(sample(7, t - STALE_MS - 1, t), t, t), None);
         // 取りに行けない状態が続いて手元の値が古い
-        assert_eq!(visible(sample(7, t, t - STALE_MS), t, t), Some(7));
+        assert_eq!(visible(sample(7, t, t - STALE_MS), t, t), Some(count(7)));
         assert_eq!(visible(sample(7, t, t - STALE_MS - 1), t, t), None);
         // サーバの時計が先に進んでいる (updated が未来) でも出す
-        assert_eq!(visible(sample(7, t + 5_000, t), t, t), Some(7));
+        assert_eq!(visible(sample(7, t + 5_000, t), t, t), Some(count(7)));
     }
 
     #[test]

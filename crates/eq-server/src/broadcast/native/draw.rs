@@ -76,7 +76,7 @@ pub struct Scene<'a> {
     /// 上部バーの右に出す状態の札 (docs/broadcast-status.md)。ライブだけが入れる。再現動画は None
     pub status: Option<Notice>,
     /// 上部バーに出す同接 (取れて新しいときだけ。ライブだけが入れる。再現動画は None)
-    pub viewers: Option<u64>,
+    pub viewers: Option<super::viewers::Count>,
     /// 平時の右パネルの下に出すお知らせ (docs/broadcast-native.md)。ライブだけが入れる。再現動画は None
     pub notices: Option<&'a Notices>,
     /// 記録から描き直すときだけの情報 (最初の円に合わせて灯す観測点・あらまし)。ライブは None
