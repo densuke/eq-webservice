@@ -143,6 +143,10 @@ async fn tls(host: &str, tcp: TcpStream) -> anyhow::Result<tokio_rustls::client:
         // 読めない証明書は飛ばす (残りで検証できれば足りる)
         let _ = roots.add(c);
     }
+    // rustls 0.23.48 で ring の default_provider が非推奨になった (耐量子の鍵交換に非対応という理由)。
+    // RTMPS の送り先 (YouTube など) へつなぐだけなので ring のままで足りる。aws-lc-rs へ移すと
+    // 各ターゲットのビルドに C のツールが要るので、ここでは警告だけを止める。
+    #[allow(deprecated)]
     let provider = Arc::new(rustls::crypto::ring::default_provider());
     let cfg = rustls::ClientConfig::builder_with_provider(provider)
         .with_safe_default_protocol_versions()?
