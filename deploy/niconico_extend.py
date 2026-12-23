@@ -7,6 +7,7 @@
 - 番組とトークンは niconico_chat_archive と同じくユーザーページから引く。認証も同じ Cookie user_session。
 - 延長できないのが DROPS_TO_NOTIFY 回続いたら (上限に達したときもここに入る)、notify-discord.sh で
   1 度知らせる。ログインが切れたときも 1 度知らせる。番組が変われば数え直す。
+- 番組ページを読めないのが DROPS_TO_NOTIFY 回続いたときも、控えておいた終わりの時刻の前なら 1 度知らせる。
 - --dry-run は延長せずに、残り時間と延長するかどうかを出すだけ (状態も書かない)。
 - 1 行目に結果。終了コードは 延長した・延長しない=0、延長できなかった=1、調べられない=2。
 """
@@ -51,6 +52,34 @@ def state_for(state: dict | None, lv: str) -> dict:
     return state if state and state.get("lv") == lv else {"lv": lv}
 
 
+def after_unreadable(state: dict | None, now: float) -> tuple[dict | None, bool]:
+    """ページを読めなかった回数を 1 つ増やした状態と、ちょうど知らせる回数になったか (純粋な関数)。
+    控えた終わりの時刻を過ぎていれば (放送中の番組が無ければ) 数えない"""
+    if not state or now >= state.get("end", 0):
+        return state, False
+    count = state.get("unreadable", 0) + 1
+    return {**state, "unreadable": count}, count == DROPS_TO_NOTIFY
+
+
+def failure_reason(e: Exception) -> str:
+    """例外の文と応答の本文にセッションは入らない (URL・応答の状態・理由の文だけ)"""
+    if isinstance(e, urllib.error.HTTPError):
+        return f"HTTP {e.code}: {e.read().decode(errors='replace')}"[:200]
+    return f"{type(e).__name__}: {e}"[:200]
+
+
+def unreadable(state: dict | None, reason: str, dry_run: bool) -> int:
+    now = time.time()
+    state, tell = after_unreadable(state, now)
+    if state and not dry_run:
+        write_json(STATE, state)
+        if tell:
+            notify(f"ニコ生の番組 {state['lv']} のページを {DROPS_TO_NOTIFY} 回続けて読めず、延長できない: {reason}。"
+                   f"残り約 {int((state['end'] - now) / 60)} 分。読めないままなら番組ページで手で延長する")
+    print(f"ERR 調べられない: {reason}")
+    return 2
+
+
 def extend(session: str, lv: str, token: str) -> int:
     """延長して、新しい終わりの時刻 (UNIX 秒) を返す"""
     req = urllib.request.Request(
@@ -72,12 +101,19 @@ def run(session_path: str, user_id: str, dry_run: bool) -> int:
     session = read_session(session_path)
     state = read_json(STATE)
     try:
-        props = fetch_props(session, user_id)
-        lv, token, why = on_air(props)
+        try:
+            props = fetch_props(session, user_id)
+            lv, token, why = on_air(props)
+        except (OSError, KeyError, ValueError) as e:
+            return unreadable(state, failure_reason(e), dry_run)
         if not lv:
             print("SKIP " + why)
             return 0
-        state = state_for(state, lv)
+        kept = {k: v for k, v in state_for(state, lv).items() if k != "unreadable"}
+        seen = {**kept, "end": props["program"]["endTime"]}
+        if seen != state and not dry_run:
+            write_json(STATE, seen)
+        state = seen
         left = remaining_sec(props, time.time())
         if not should_extend(left):
             print(f"SKIP {why} 残り {int(left)} 秒")
@@ -93,9 +129,8 @@ def run(session_path: str, user_id: str, dry_run: bool) -> int:
             notify(f"ニコ生の番組の延長が止まった: {e}。Pi の {session_path} の user_session を新しくする")
         print(f"NG ログインが切れた: {e}")
         return 1
-    except urllib.error.HTTPError as e:
-        # 応答の本文にセッションは入らない (理由の文だけ)
-        reason = f"HTTP {e.code}: {e.read().decode(errors='replace')}"[:200]
+    except (OSError, KeyError, ValueError) as e:
+        reason = failure_reason(e)
         state, tell = after_drop(state)
         write_json(STATE, state)
         if tell:
@@ -103,7 +138,7 @@ def run(session_path: str, user_id: str, dry_run: bool) -> int:
                    "上限なら番組を開け直す")
         print(f"NG 延長できなかった ({state['drops']} 回目): {reason}")
         return 1
-    write_json(STATE, {"lv": lv})
+    write_json(STATE, {"lv": lv, "end": end})
     print(f"OK {why} を {MINUTES} 分延長 (終わり {time.strftime('%m/%d %H:%M', time.localtime(end))})")
     return 0
 
@@ -115,9 +150,8 @@ def main() -> int:
         return 2
     try:
         return run(args[0], args[1], "--dry-run" in sys.argv)
-    except (OSError, KeyError, ValueError, urllib.error.URLError) as e:
-        # 例外の文にセッションは入らない (URL と応答の状態だけ)
-        print(f"ERR 調べられない: {type(e).__name__}: {e}"[:200])
+    except (OSError, KeyError, ValueError) as e:
+        print("ERR 調べられない: " + failure_reason(e))
         return 2
 
 
